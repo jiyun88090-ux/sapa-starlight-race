@@ -3,6 +3,7 @@ import {tidySetup,syncSetupRoom} from './setup-flow.js';
 import {currentRoom,establishRoom,forgetRoom} from './race-room.js';
 import {parseRoster,parseStudentId,demoRoster,manualRoster,maxClassSize,prepareDraw,makePlan,rankingAt,positionAt,eventAt,identity,raceSceneTime,isRaceSlowMotion,EVENT_NAMES} from './engine.js';
 import {RaceWorld,COURSES} from './world-cinematic.js';
+import {isRosterStudent} from './class-roster.js';
 import {mountModes} from './roster-modes.js';
 import {RaceAudio} from './audio.js';
 import {renderPodium,createCharacterPortrait} from './result-podium.js';
@@ -77,13 +78,12 @@ function toast(msg){$('toast').textContent=msg;$('toast').classList.add('show');
 const enrollmentUi=mountEnrollmentRoster({saved:settings?.grade3Enrollment,onChange:()=>updateRosterUi()});
 let confirmedEnrollment=enrollmentUi.serialize();
 const modeUi=mountModes(()=>updateRosterUi());
-function draftRoster(){const base=modeUi.mode==='excel'?roster:modeUi.pool();if(modeUi.mode==='manual')return base;return [...new Map([...base,...enrollmentUi.students()].map(student=>[`${student.grade}-${student.classroom}-${student.number}`,student])).values()];}
+function draftRoster(){const base=modeUi.mode==='excel'?roster:modeUi.pool();if(modeUi.mode==='manual')return base;return [...new Map([...base,...enrollmentUi.students()].filter(isRosterStudent).map(student=>[`${student.grade}-${student.classroom}-${student.number}`,student])).values()];}
 let classSettings=Array.isArray(settings?.classes)?settings.classes:[];
-if(settings?.classSizeVersion!=='all-22-v1'){classSettings=classSettings.map(row=>({...row,count:'22'}));settings={...(settings||{}),classes:classSettings,classSizeVersion:'all-22-v1'};try{localStorage.setItem('starlight-settings',JSON.stringify(settings));}catch{}}
 mode=['excel','classes'].includes(settings?.mode)?settings.mode:'manual';manualCount=Math.max(3,Math.min(50,settings?.manualCount||28));modeUi.restore(mode,manualCount,classSettings);
-if(mode==='classes'&&modeUi.validateClasses()&&(modeUi.selectedClasses>0||enrollmentUi.students().length<3)){mode='manual';modeUi.restore(mode,manualCount,classSettings);}
+if(mode==='classes'&&modeUi.validateClasses()&&(modeUi.selectedClasses>0||enrollmentUi.students().filter(isRosterStudent).length<3)){mode='manual';modeUi.restore(mode,manualCount,classSettings);}
 activeRoster=draftRoster();if(maxClassSize(activeRoster)<3||activeRoster.length>MAX_PARTICIPANTS){mode='manual';modeUi.restore(mode,manualCount,classSettings);activeRoster=modeUi.pool();}winnerCount=Math.min(winnerCount,mode==='manual'?manualCount:Math.min(activeRoster.length,maxClassSize(activeRoster)));
-function save(){try{localStorage.setItem('starlight-settings',JSON.stringify({roster:roster.map(p=>p.id),name:rosterName,winners:winnerCount,mode,manualCount,classes:classSettings,classSizeVersion:'all-22-v1',grade3Enrollment:confirmedEnrollment,quality,characterColors,raceDuration,volume:audio.volume,muted:audio.muted}));}catch{}}
+function save(){try{localStorage.setItem('starlight-settings',JSON.stringify({roster:roster.map(p=>p.id),name:rosterName,winners:winnerCount,mode,manualCount,classes:classSettings,grade3Enrollment:confirmedEnrollment,quality,characterColors,raceDuration,volume:audio.volume,muted:audio.muted}));}catch{}}
 function updateRosterUi(){
  const draft=modeUi.mode,pool=draftRoster(),n=pool.length,limit=draft==='manual'?n:n?Math.min(n,maxClassSize(pool)):0;enrollmentUi.setMode(draft);
  $('rosterBadge').textContent=mode==='manual'?`번호 레이스 · ${activeRoster.length}명`:`학생 ${activeRoster.length}명 · 캐릭터 ${plan?.count??maxClassSize(activeRoster)}명`;
@@ -97,7 +97,7 @@ function updateRanks(force=false){if(!plan)return;const reveal=false;const list=
  ranking.slice(0,10).forEach((r,i)=>{const row=list.children[i];row.dataset.id=r.id;row.classList.toggle('selected',follow===r.id);row.querySelector('.rank-no').textContent=i+1;const small=row.querySelector('small');small.textContent=reveal&&r.grade?`${r.grade}학년 ${r.classroom}반`:'';small.hidden=!reveal||!r.grade;row.querySelector('b').textContent=`${String(reveal?r.number:(r.displayNumber??r.number)).padStart(2,'0')}번`;const crossed=sceneTime()>=r.finish;row.classList.toggle('crossed',crossed);const prev=previousRanks.get(r.id),delta=prev===undefined?0:prev-i;const arrow=row.querySelector('.rank-change');arrow.className='rank-change'+(delta>0?' up':delta<0?' down':'');arrow.classList.toggle('finish-check',crossed);arrow.textContent=crossed?'✓':delta>0?'▲':delta<0?'▼':'·';row.setAttribute('aria-label',`${i+1}위 ${identity(r,reveal)} 따라가기`);});previousRanks=new Map(ranking.map((r,i)=>[r.id,i]));}
 function showSetup(){if(['racing','arrivals','intro','countdown'].includes(state))pause();updateRosterUi();syncDurationDraft();syncSetupRoom();$('setupError').textContent='';if(!$('setupDialog').open)$('setupDialog').showModal();}
 function applySettings(){
- if(modeUi.mode==='classes'&&(modeUi.selectedClasses>0||enrollmentUi.students().length<3)){const error=modeUi.validateClasses();if(error){$('setupError').textContent=error;return false;}}
+ if(modeUi.mode==='classes'&&(modeUi.selectedClasses>0||enrollmentUi.students().filter(isRosterStudent).length<3)){const error=modeUi.validateClasses();if(error){$('setupError').textContent=error;return false;}}
  const baseRoster=draftRoster(),raw=modeUi.mode!=='manual'?$('excludeInput').value.trim():'',excluded=new Set();
  if(raw){for(const s of raw.split(/[\s,;]+/).filter(Boolean)){const p=parseStudentId(s);if(!p){$('setupError').textContent=`제외 학번 '${s}' 형식을 확인해 주세요.`;return false;}excluded.add(`${p.grade}-${p.classroom}-${p.number}`);}const unknown=[...excluded].filter(key=>!baseRoster.some(p=>`${p.grade}-${p.classroom}-${p.number}`===key));if(unknown.length){$('setupError').textContent='참가 명단에 없는 제외 학번이 있습니다. 학번을 확인해 주세요.';return false;}}
  const list=baseRoster.filter(p=>!excluded.has(`${p.grade}-${p.classroom}-${p.number}`)),wc=Number($('winnerCount').value),limit=modeUi.mode==='manual'?list.length:Math.min(list.length,maxClassSize(list));if(limit<3||list.length>MAX_PARTICIPANTS){$('setupError').textContent='전체 1,200명 이하, 서로 다른 번호 3개 이상이 필요합니다.';return false;}if(!Number.isInteger(wc)||wc<1||wc>limit){$('setupError').textContent=`당첨 인원은 1~${limit}명으로 입력해 주세요.`;return false;}
