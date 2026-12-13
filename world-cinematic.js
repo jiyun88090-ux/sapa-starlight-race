@@ -71,7 +71,15 @@ export class RaceWorld extends RearWorld{
   const wash=x.createLinearGradient(0,0,0,c.height);wash.addColorStop(0,['#8ba9dd','#88aed7','#8c7fcb','#c5a3d8'][index]);wash.addColorStop(1,['#91ba85','#ba9dc7','#7ca7cf','#d7a8c1'][index]);
   x.globalCompositeOperation='soft-light';x.globalAlpha=.18;x.fillStyle=wash;x.fillRect(0,0,c.width,c.height);x.globalCompositeOperation='source-over';x.globalAlpha=1;return c;
  }
- setPlan(plan){super.setPlan(plan);this.startGrid?.setPlan(plan);}
+ setPlan(plan){super.setPlan(plan);this.startGrid?.setPlan(plan);this.syncCourseLength();}
+ syncCourseLength(){
+  if(this.terrain&&this.groundMap)this.resizeTrack(this.terrain,70);
+  for(const flag of this.distanceFlags?.children??[]){
+   const remaining=flag.userData.remaining;
+   flag.position.z=this.finishGate.position.z-remaining;
+   flag.visible=flag.position.z>=0;
+  }
+ }
  makeActors(){
   super.makeActors();const values=new Float32Array(this.plan.count*3);
   this.plan.runners.forEach((r,i)=>values.set(getCharacterColor(r.colorVariant??Math.floor(r.index/8)).rgb,i*3));
@@ -87,7 +95,7 @@ export class RaceWorld extends RearWorld{
   this.road.material.map=this.roadMap;this.road.material.color.set('#ffffff');this.road.material.roughness=.86;this.road.material.needsUpdate=true;
   this.scene.remove(this.terrain);
   this.terrain=new THREE.Mesh(new THREE.PlaneGeometry(TERRAIN_HALF_WIDTH*2,1400),new THREE.MeshStandardMaterial({map:this.groundMap,roughness:1,color:0xffffff}));
-  this.terrain.rotation.x=-Math.PI/2;this.terrain.position.set(0,-.16,300);this.scene.add(this.terrain);
+  this.terrain.rotation.x=-Math.PI/2;this.terrain.position.set(0,-.16,300);this.scene.add(this.terrain);this.syncCourseLength();
   // Low curbs retain depth without hiding the feet in the side camera.
   this.scenery.traverse(o=>{if(!o.isMesh)return;o.material=o.material.clone();this.edgeMaterials.push(o.material);
    if(o.geometry===this.box){o.position.y=.26;o.scale.y=.52;}else if(o.geometry===this.sphere)o.position.y=.8;
@@ -135,12 +143,13 @@ export class RaceWorld extends RearWorld{
    const flagMap=map(c);flagMap.wrapS=flagMap.wrapT=THREE.ClampToEdgeWrapping;
    const material=new THREE.MeshBasicMaterial({map:flagMap,transparent:true,alphaTest:.1,side:THREE.DoubleSide});
    for(const side of [-1,1]){
-    const group=new THREE.Group();group.position.set(side*16.5,0,FINISH-remaining);this.distanceFlags.add(group);
+    const group=new THREE.Group();group.position.set(side*16.5,0,FINISH-remaining);group.userData.remaining=remaining;this.distanceFlags.add(group);
     const pole=new THREE.Mesh(new THREE.CylinderGeometry(.055,.085,4.4,10),poleMat);pole.position.y=2.2;group.add(pole);
     const flag=new THREE.Mesh(new THREE.PlaneGeometry(3.2,1.8),material);flag.position.set(-1.1,3.35,1.1);flag.rotation.y=-Math.PI*.75;group.add(flag);
     const cap=new THREE.Mesh(new THREE.SphereGeometry(.12,10,8),poleMat);cap.position.y=4.42;group.add(cap);
    }
   }
+  this.syncCourseLength();
  }
 
  cameraSide(t){if(this.cameraMode==='rear')return 0;if(this.cameraMode==='side'||this.cameraMode==='leader')return 1;return 1-Math.max(cut(t,22,23.4,26,27.4),cut(t,36,37.4,40,41.4));}
@@ -202,7 +211,7 @@ export class RaceWorld extends RearWorld{
   const leadZ=positionAt(ranking[0],time),tailZ=positionAt(ranking.at(-1),time);
   let z=leaderMode?leadZ:followed?positionAt(followed,time):lerp(leadZ-8,(leadZ+tailZ)*.5,wide);
   let x=this.cameraFocus?renderedLateralAt(this.cameraFocus,time,options.idle?null:undefined,options.animTime??t):0;
-  z=lerp(z,FINISH-4,lock);x=lerp(x,0,lock);
+  z=lerp(z,this.finishGate.position.z-4,lock);x=lerp(x,0,lock);
   const distance=(leaderMode?28:lerp(lerp(42,58,wide),35,close))*Math.max(1,.9/this.camera.aspect);
   const sidePos=new THREE.Vector3(x-distance,leaderMode?12:lerp(lerp(21,29,wide),18,close),z);
   const sideTarget=new THREE.Vector3(x,this.cameraFocus?(this.cameraFocus.type===2?3.8:3.5)*.4:lerp(1.8,2.4,close),z);
@@ -260,7 +269,7 @@ export class RaceWorld extends RearWorld{
    for(const runner of this.plan.runners){
     if(runner.rank>=5)continue;const age=time-runner.finish;if(age<0||age>.34)continue;
     const u=age/.34;
-    this.v.set(lateralAt(runner,runner.finish),1.1,FINISH).project(this.camera);
+    this.v.set(lateralAt(runner,runner.finish),1.1,this.finishGate.position.z).project(this.camera);
     const px=(this.v.x*.5+.5)*w,py=(-this.v.y*.5+.5)*h;
     c.save();c.globalAlpha=(1-u)*.88;c.fillStyle=colors[runner.rank];c.shadowColor=colors[runner.rank];c.shadowBlur=6;
     const count=runner.rank===0?24:12;

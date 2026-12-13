@@ -248,7 +248,7 @@ function bakeSharedCourse(runners,obstacles,random){
   r.events.sort((a,b)=>a.at-b.at);
  }
 }
-export function makePlan(participants, {seed=secureInt(4294967295),order=shuffle(participants.map(p=>p.id)),finishScenario}={}) {
+export function makePlan(participants, {seed=secureInt(4294967295),order=shuffle(participants.map(p=>p.id)),finishScenario,distanceScale=1}={}) {
   if(participants.length<3)throw Error('참가자는 3명 이상이어야 합니다.');
   if(new Set(participants.map(p=>p.id)).size!==participants.length || order.length!==participants.length || new Set(order).size!==participants.length || participants.some(p=>!order.includes(p.id)))throw Error('참가 명단과 순위가 일치하지 않습니다.');
   // Narrative choice is independent of the outcome and the animation seed.
@@ -341,9 +341,17 @@ export function makePlan(participants, {seed=secureInt(4294967295),order=shuffle
   if(dramaticFinish){let lastOther=54;for(let step=0;step<=1200;step++){const at=54+step*.005,time=cinemaTime(at);if(runners.some(r=>r!==winner&&positionAt(r,time)>positionAt(winner,time)))lastOther=at;}overtakeAt=Math.min(60,lastOther+.005);}
   const finishEvent={kind:dramaticFinish?'overtake':'defend',at:story?54.9:57.78,duration:story?3:.9,overtakeAt,winnerId:winner.id,challengerId:challenger.id,leaderBeforeId:leaderBefore.id,crossings:runners.filter(r=>r.rank<5).sort((a,b)=>a.rank-b.rank).map(r=>({runnerId:r.id,rank:r.rank,at:56+(r.finish-58)/.5}))};
   const startGrid={columns:gridColumns,rows:gridRows,columnSpacing:3.5,rowSpacing:3.5,startLine:0,slots:runners.map(r=>({id:r.id,x:r.gridX,z:r.gridZ}))};
-  return {runners,obstacles,beats,dramaticFinish,finishScenario:story?.id??(dramaticFinish?'overtake':'defend'),finishEvent,startGrid,order:[...order],seed,lanes,count:n,duration:DURATION};
+  // Keep authored timing and rankings, but express world distances in the selected course length.
+  // Positions behind the start line stay fixed so the grid remains readable on short courses.
+  for(const runner of runners)runner.distanceScale=distanceScale;
+  for(const obstacle of obstacles)obstacle.x=coursePosition(obstacle.x,distanceScale);
+  return {runners,obstacles,beats,distanceScale,finishDistance:FINISH*distanceScale,dramaticFinish,finishScenario:story?.id??(dramaticFinish?'overtake':'defend'),finishEvent,startGrid,order:[...order],seed,lanes,count:n,duration:DURATION};
 }
+function coursePosition(z,scale){return z>0?z*scale:z;}
 export function positionAt(r,t){
+ return coursePosition(authoredPositionAt(r,t),r.distanceScale??1);
+}
+function authoredPositionAt(r,t){
  // On the 60-second timeline the first five cross at 58.2, 58.56,
  // 58.92, 59.28 and 59.64 seconds during the 0.5x finish.
  // They keep moving beyond the stripe while the remaining field approaches.

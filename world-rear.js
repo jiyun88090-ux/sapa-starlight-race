@@ -35,7 +35,8 @@ export class RaceWorld{
   const signTex=texture(1024,180,(c,w,h)=>{c.fillStyle='#b7474c';c.fillRect(0,0,w,h);c.strokeStyle='#ffe3a0';c.lineWidth=15;c.strokeRect(7,7,w-14,h-14);c.fillStyle='#fff1c7';c.font='900 115px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('★  FINISH  ★',w/2,h/2);});const sign=new THREE.Mesh(new THREE.PlaneGeometry(27,4.5),new THREE.MeshBasicMaterial({map:signTex,side:THREE.DoubleSide}));sign.position.y=9;sign.rotation.y=Math.PI;this.finishGate.add(sign);
   for(let x=-13.5;x<13.5;x+=1.5)for(let row=0;row<3;row++)this.mesh(this.finishGate,this.box,(Math.round((x+13.5)/1.5)+row)%2?0x342e43:0xfff0ce,[x,.015,row*.7],[1.5,.03,.7]);
  }
- setPlan(plan){this.plan=plan;this.firstFrame=true;this.lastRaceTime=0;this.projected=[];this.labelAnchors=new Map();this.labelFrame=0;if(this.assetReady)this.makeActors();this.makeObstacles();}
+ setPlan(plan){this.plan=plan;this.finishGate.position.z=plan.finishDistance??FINISH;this.resizeTrack(this.road,80);this.firstFrame=true;this.lastRaceTime=0;this.projected=[];this.labelAnchors=new Map();this.labelFrame=0;if(this.assetReady)this.makeActors();this.makeObstacles();}
+ resizeTrack(mesh,repeats){const scale=Math.max(1,(this.finishGate.position.z+800)/1400);mesh.scale.y=scale;mesh.position.z=700*scale-400;mesh.material.map.repeat.y=repeats*scale;}
  makeActors(){if(this.actors){this.scene.remove(this.actors);this.actors.geometry.dispose();this.actors.dispose();this.scene.remove(this.shadows);this.shadows.geometry.dispose();this.shadows.dispose();}
   const n=this.plan.count,g=new THREE.PlaneGeometry(1,1);this.poses=new Float32Array(n*3);g.setAttribute('pose',new THREE.InstancedBufferAttribute(this.poses,3));this.actors=new THREE.InstancedMesh(g,this.actorMat,n);this.actors.frustumCulled=false;this.scene.add(this.actors);
   const st=texture(64,64,c=>{const g=c.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'rgba(36,17,32,.45)');g.addColorStop(1,'rgba(36,17,32,0)');c.fillStyle=g;c.fillRect(0,0,64,64);});this.shadows=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:st,transparent:true,depthWrite:false,side:THREE.DoubleSide}),n);this.shadows.renderOrder=-1;this.shadows.frustumCulled=false;this.scene.add(this.shadows);
@@ -56,15 +57,15 @@ export class RaceWorld{
   // Keep the focused runner centered even while the camera position eases behind.
   if(this.cameraFocus){this.lookTarget.x=this.camTarget.x;this.lookTarget.z=this.camTarget.z;}
   this.camera.lookAt(this.lookTarget);this.camera.updateMatrixWorld();this.firstFrame=false;
-  const anim=options.animTime??t,topIds=new Set(ranking.slice(0,10).map(r=>r.id));this.projected=[];this.impacts=[];this.labelFrame++;
-  for(let i=0;i<this.plan.runners.length;i++){const r=this.plan.runners[i],progress=positionAt(r,time),e=idle?null:eventAt(r,time),u=e?clamp((time-e.at)/e.duration,0,1):0,holding=!!e&&time>=(e.contactAt??Infinity)&&time<(e.holdUntil??-Infinity),water=idle?null:r.events.find(q=>q.type==='waterballoon'&&time>=q.contactAt&&time<q.holdUntil+.35);let x=renderedLateralAt(r,time,e,anim),y=idle||holding?0:Math.abs(Math.sin(anim*16+r.phase))*.15,rot=0,frame=idle?1:Math.floor(anim*(e?.type==='boost'?18:12+launch*4)+r.phase)%4,action=0,scaleY=1;const h=r.type===2?3.8:3.5;
+  const anim=options.animTime??t,stride=options.strideTime??anim,topIds=new Set(ranking.slice(0,10).map(r=>r.id));this.projected=[];this.impacts=[];this.labelFrame++;
+  for(let i=0;i<this.plan.runners.length;i++){const r=this.plan.runners[i],progress=positionAt(r,time),e=idle?null:eventAt(r,time),u=e?clamp((time-e.at)/e.duration,0,1):0,holding=!!e&&time>=(e.contactAt??Infinity)&&time<(e.holdUntil??-Infinity),water=idle?null:r.events.find(q=>q.type==='waterballoon'&&time>=q.contactAt&&time<q.holdUntil+.35);let x=renderedLateralAt(r,time,e,anim),y=idle||holding?0:Math.abs(Math.sin(stride*16+r.phase))*.15,rot=0,frame=idle?1:Math.floor(stride*(e?.type==='boost'?18:12+launch*4)+r.phase)%4,action=0,scaleY=1;const h=r.type===2?3.8:3.5;
    if(e){const influence=Math.sin(Math.PI*u);if(e.type==='hurdle'){y+=influence*2.7;frame=0;action=1;}if(e.type==='banana'){frame=1;action=1;rot=-influence*.65;y+=influence*.25;}if(e.type==='tumble'){frame=1;action=1;rot=-u*TAU;y+=influence*.6;}if(e.type==='pit'){frame=1;action=1;y-=influence*1.25;scaleY=1-influence*.25;}if(e.type==='dig'){frame=2;action=1;rot=Math.sin(anim*13)*.08;}if(e.type==='spin'||e.type==='turntable'){frame=1;action=1;rot=u*TAU*(e.type==='turntable'?2:1);y+=influence*.9;}if(e.type==='dodge')rot=influence*.14;if(e.type==='boost')rot=Math.sin(anim*12)*.035;}
    if(e?.type==='waterballoon'&&holding){frame=0;action=1;y=.24+Math.sin(anim*3+r.phase)*.055;rot=Math.sin(anim*3+r.phase)*.035;}
 
    if(idle&&preparing){scaleY=.94-ready*.08;rot=-.055-ready*.065;y=-(1-scaleY)*h*.42+Math.sin(ready*Math.PI*6)*.008;}
    else if(launch>0&&!e){rot=-.19*launch;scaleY=1-launch*.035;}
    if(!idle&&time>=r.finish){frame=3;action=1;y=Math.abs(Math.sin(anim*8+r.phase))*.3;}
-   this.temp.position.set(x,h*.4+y,progress);this.temp.quaternion.copy(this.camera.quaternion);this.temp.rotateZ(rot);this.temp.scale.set(h*(idle?1:1+Math.sin(anim*16+r.phase)*.025),h*scaleY,1);this.temp.updateMatrix();this.actors.setMatrixAt(i,this.temp.matrix);this.poses[i*3]=frame;this.poses[i*3+1]=r.type;this.poses[i*3+2]=action;
+   this.temp.position.set(x,h*.4+y,progress);this.temp.quaternion.copy(this.camera.quaternion);this.temp.rotateZ(rot);this.temp.scale.set(h*(idle?1:1+Math.sin(stride*16+r.phase)*.025),h*scaleY,1);this.temp.updateMatrix();this.actors.setMatrixAt(i,this.temp.matrix);this.poses[i*3]=frame;this.poses[i*3+1]=r.type;this.poses[i*3+2]=action;
    this.temp.position.set(x,.02,progress);this.temp.rotation.set(-Math.PI/2,0,0);this.temp.scale.set(2.2,1.4,1);this.temp.updateMatrix();this.shadows.setMatrixAt(i,this.temp.matrix);
    this.v.set(x,h*.85+y,progress).project(this.camera);const px=(this.v.x*.5+.5)*this.width,py=(-this.v.y*.5+.5)*this.height,depth=this.v.z;this.v.set(x,.1+y,progress).project(this.camera);const fx=(this.v.x*.5+.5)*this.width,fy=(-this.v.y*.5+.5)*this.height;
    if(depth>-1&&depth<1&&Math.abs(this.v.x)<1.3&&Math.abs(this.v.y)<1.4){
@@ -80,7 +81,7 @@ export class RaceWorld{
   }
   this.actors.instanceMatrix.needsUpdate=true;this.actors.geometry.attributes.pose.needsUpdate=true;this.shadows.instanceMatrix.needsUpdate=true;
   this.obstacleCourse?.update(anim,this.camera);
-  this.finishGate.visible=lp>430;this.renderer.render(this.scene,this.camera);this.drawOverlay(t,zoom,options);this.lastRaceTime=t;
+  this.finishGate.visible=lp>this.finishGate.position.z-130;this.renderer.render(this.scene,this.camera);this.drawOverlay(t,zoom,options);this.lastRaceTime=t;
  }
  drawOverlay(t,zoom,options){const c=this.ctx,w=this.width,h=this.height;c.clearRect(0,0,w,h);const moving=!options.idle&&t>0&&t<60,anim=options.animTime??t,reveal=false;this.labelHits=[];
   // Ground rush, peripheral streaks and dust are driven by race time, so pause is exact.
